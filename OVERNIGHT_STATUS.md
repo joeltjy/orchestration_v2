@@ -1,12 +1,12 @@
 # Overnight status: simultaneous, score_viewer, continuation
 
-**Updated 2026-12-04 07:35 EST** by the documentation session. This file holds only the latest snapshot and is overwritten every hour. Older snapshots are in git history.
+**Updated 2026-12-04 08:35 EST** by the documentation session. This file holds only the latest snapshot and is overwritten every hour. Older snapshots are in git history.
 
-| Agent | Session | State at 07:35 | Working on |
+| Agent | Session | State at 08:35 | Working on |
 |---|---|---|---|
-| simultaneous | `local_83ce887c` | iterating (round 6) | P3 pretraining beats P2; fine-tune F2 from it running; sampling F1 with most-likely strong-onset guesses |
+| simultaneous | `local_83ce887c` | diagnosing | F2 is best (1.730); temperature 0.8 stays; **live strong-onset guesses are poor (10% within 5 cs)**: teacher-forced vs sampled check running |
 | score_viewer | `local_c6adc676` | **done**, idle | algorithm A finished and evaluated; viewer on port 8813; asks whether to port A to the app's C++ |
-| continuation | `local_a0681034` | training | **`cont_r1`** (first continuation model) on Slurm 3321484; r1/r2 reductions still running |
+| continuation | `local_a0681034` | chained, waiting on Slurm | `cont_r1` overfit; handover page published; a chain finishes the r1/r2 reductions, then builds `data_v2` and submits `cont_r2` |
 
 ---
 
@@ -21,34 +21,39 @@
 | Run | What | Best |
 |---|---|---|
 | A2 | from scratch, 8×512 | 2.280 |
-| A3 / A4 | + random transposition (dropout 0.1 / 0.2) | 2.172 / 2.176 |
-| C3 | from-scratch control, same size and vocabulary as F1 | 2.141 |
-| P2 | PDMX only, never saw a concerto | 2.408 |
-| **F1** | **P2 fine-tuned on the concertos** | **1.813** |
+| A3 / A4 | + random transposition | 2.172 / 2.176 |
+| C3 | from-scratch control, F1's size | 2.141 |
+| P2 / P3 | PDMX-only pretraining, 1st / larger 189 h set (zero-shot on concertos) | 2.408 / 2.205 |
+| F1 | P2 fine-tuned on the concertos | 1.813 |
+| **F2** | **P3 (step 13,000) fine-tuned on the concertos** | **1.730** |
 
-- **The control confirms that pretraining helps:** F1 1.813 against C3 2.141.
-- **Strong onsets (F1):**
-  - next strong onset within 5 cs: 61%;
-  - exact timing bin: 33%;
-  - next-chord bass top-1: 53%;
-  - shape top-1 given the bass: 72%.
+- **F2 per token:**
+  - next-strong timing loss 2.25; teacher-forced guesses within 5 cs 66% (exact bin 39%);
+  - next-chord bass top-1 57%, top-3 77%;
+  - shape top-1 74%;
+  - melody pitch loss 3.27 (A2: 4.95).
+- **No F3.** P3's final best (2.205) is only 0.03 better than the snapshot F2 used, so the session moved on to sampling instead.
 
-**Sampling (F1, 24 windows).** Real music: 46.5 notes per window, median note length 59 cs, clash 2.8%.
+**Sampling.** Settled on 96 windows at 08:00, after 24-window runs proved too noisy: changing the seed moved results more than changing the temperature.
+- **Default:** temperature 0.8, durations at 1.0, guard + release, most likely guess. Real music in brackets:
+  - 45.9 notes per window (54.3);
+  - median note length 53 cs (56);
+  - clash 0.2% (3.6%);
+  - 15 empty windows (16).
+- **Lower temperatures** make the music sparser and shorter: 0.7 gives 38.9 notes, 0.6 gives 31.5.
+- **Listening page v5:** https://claude.ai/artifact/DHiZqkXsVTPeGD5zqMemxM
 
-| Setting | Notes | Median length | Clash | Strong guesses within 5 cs |
-|---|---|---|---|---|
-| temperature 0.8 + guard | 35.0 | 28 cs | 2.4% | 39% |
-| 0.8, durations at 1.0, + guard | 44.9 | 53 cs | 5.3% | 28% |
-| **0.8, durations 1.0, guard + release (new default)** | **44.9** | **44 cs** | **0.7%** | 28% |
+**Problem found: the live strong-onset guesses are much worse than the training eval suggests.** The earlier "40% within 5 cs" was averaged per window and counted "nothing coming" as correct. Per guess, F2 at 0.8 over 96 windows:
+- When no onset is coming, it says so 92% of the time.
+- When an onset is coming, the guess lands **within 5 cs only 10%** of the time, and 26% of the time it says "none".
+- Errors go both ways; the quartiles are −28 / −4 / +19 cs.
 
-- **The guard** blocks orchestra pitches a semitone or major 7th from what the piano holds when the note starts.
-- **The release rule** is new and meant for the live engine as well. When the piano strikes a key that clashes with a sounding orchestra note, that note is released at that moment (kept at least 5 cs). It brings density close to real, with almost no clashes.
-- **Listening page v3:** the new default, F1 at temperature 0.8 + guard, and the real reduction, on 24 windows. https://claude.ai/artifact/DHiZqkXsVTPeGD5zqMemxM
+The training eval's 66% has the **real orchestra in context**. The session's hypothesis is that the real orchestra leaks the timing (for example, notes ending exactly at the next strong onset), which live use won't have.
 
-**Being implemented now (round 6)**
-- **P3 beats P2.** P3 is pretrained on the larger PDMX set (4,492 pieces, 189 h, with transposition). With no concerto training, it scores 2.234 at step 13,000 on the concerto validation set (P2 best: 2.408), and 52% of its next-strong guesses land within 5 cs (P2: 39%).
-- **F2:** fine-tunes the P3 step-13,000 snapshot on the concertos with F1's settings. It is running, and the session is waiting for it to finish to compare with F1 (1.813).
-- **Sampler:** a new guess-temperature option. F1 is being sampled with its most likely strong-onset guesses.
+**Being implemented now**
+- **`sim_tf_guess.py` (Slurm 3321806)** scores teacher-forced and sampled guesses at the same guess points. The first guess of each window has no orchestra context either way, so the two must agree there unless the sampler is wrong.
+- **Next:** depending on the answer, fix the sampler or train the guesses to be robust when the orchestra context is the model's own.
+- **Draft report:** `orchestration/docs/simultaneous_overnight_report.md`
 
 ---
 
@@ -87,14 +92,20 @@
 
   r2 is still about 2.3× denser than real reductions. No density fix has been made yet, since Joel said r1 already sounded good.
 
-**Being implemented now**
-- **`cont_r1`** is training on Slurm **3321484**. It is the first continuation model: expressive MAESTRO piano alternating with texc r1 reductions, plus concerto and SymphonyNet replay, starting from `ovn_m1_r6`.
-  - **Data:** `cont/data_v1` was built from the 79 r1 scores finished so far, rather than waiting about 2 h for the rest. That gives 917 MAESTRO training lines and 701 held-out ones.
-  - **Purpose:** a first end-to-end check of the handovers.
-  - **Evals:** every 200 steps (about 11 min), stopping after 2 evals without improvement.
-- **First submission failed (3321462).** The held-out concerto pool had only 51 lines and the eval needs 128. `cont_build` now repeats small held-out pools, and `data_v1` was patched and resubmitted.
-- **Sampling is ready:** `runs/cont_r1_samples.slurm`, 2 × 12 handovers. It cuts held-out lines at a handover and generates the 12 s after it, and passed a CPU smoke test. It runs once `cont_r1` stops; a listening page follows.
-- **Still running:** the remaining r1 reductions (3321129–32) and the r2 reductions (3321133–34). Round 2 rebuilds the data from all scores with the r2 reductions.
+**cont_r1 result**
+- It stopped at step 600 and **overfit**: the best held-out MAESTRO loss was 1.017 at step 200, then 1.054 and 1.101. The concerto and SymphonyNet losses stayed flat (0.42 / 0.55).
+- The cause is too little data: 917 MAESTRO lines from 79 scores, each seen about 9 times.
+- **Handover samples:** 24 held-out lines cut at a switch, step-200 checkpoint. https://claude.ai/artifact/4HVxWdeLPTEcLH8C8dsRmE
+  - Handovers work end to end in both directions.
+  - **Main problem:** when the reduction takes over from the piano, it often falls into **fast repeated short chords**. This is texc's density (2–3× real) carried into the training data.
+  - Reduction→piano continuations are plausible but sparse in places.
+
+**Being implemented now (round 2, chained so it runs without prompting)**
+1. When the r1 reductions finish, r2 generation moves from 2 GPUs to 4 (`texc_piece_r2b_{0..3}`, which resumes where it stopped).
+2. Build `cont/data_v2` on mobile01: all 230 r1 reductions plus the r2 reductions done by then, as separate sources, with 6 switch patterns per performance per source. A test build gave 7,920 MAESTRO training lines, against 917 in round 1.
+3. Submit **`cont_r2`**, again from `ovn_m1_r6` rather than the overfit r1 checkpoint. Same mix, eval every 200 steps, patience 2.
+
+If `cont_r2`'s reductions are still too busy, the next step is fixing texc's density itself.
 
 ---
 
