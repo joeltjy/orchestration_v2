@@ -1,12 +1,12 @@
 # Overnight status: simultaneous, score_viewer, continuation
 
-**Updated 2026-12-04 06:35 EST** by the documentation session. This file holds only the latest snapshot and is overwritten every hour. Older snapshots are in git history.
+**Updated 2026-12-04 07:35 EST** by the documentation session. This file holds only the latest snapshot and is overwritten every hour. Older snapshots are in git history.
 
-| Agent | Session | State at 06:35 | Working on |
+| Agent | Session | State at 07:35 | Working on |
 |---|---|---|---|
-| simultaneous | `local_83ce887c` | iterating (round 5) | F1 is best; new release-on-clash rule gives clash 0.7%; P3 pretraining; draft report written |
+| simultaneous | `local_83ce887c` | iterating (round 6) | P3 pretraining beats P2; fine-tune F2 from it running; sampling F1 with most-likely strong-onset guesses |
 | score_viewer | `local_c6adc676` | **done**, idle | algorithm A finished and evaluated; viewer on port 8813; asks whether to port A to the app's C++ |
-| continuation | `local_a0681034` | waiting on Slurm (quiet this hour) | whole-score texc r1/r2 reductions (~3.5–4 h); next check ~07:00, then `cont/data_v1` and `cont_r1` |
+| continuation | `local_a0681034` | training | **`cont_r1`** (first continuation model) on Slurm 3321484; r1/r2 reductions still running |
 
 ---
 
@@ -45,9 +45,10 @@
 - **The release rule** is new and meant for the live engine as well. When the piano strikes a key that clashes with a sounding orchestra note, that note is released at that moment (kept at least 5 cs). It brings density close to real, with almost no clashes.
 - **Listening page v3:** the new default, F1 at temperature 0.8 + guard, and the real reduction, on 24 windows. https://claude.ai/artifact/DHiZqkXsVTPeGD5zqMemxM
 
-**Being implemented now**
-- **P3:** pretraining on the larger PDMX set (4,492 pieces, 189 h, with transposition). At step 6,000 it scores 2.460 on the concerto validation set, slightly ahead of P2 at the same step (2.479).
-- **Next:** when P3 stops, fine-tune it on the concertos (like F1) and compare with F1.
+**Being implemented now (round 6)**
+- **P3 beats P2.** P3 is pretrained on the larger PDMX set (4,492 pieces, 189 h, with transposition). With no concerto training, it scores 2.234 at step 13,000 on the concerto validation set (P2 best: 2.408), and 52% of its next-strong guesses land within 5 cs (P2: 39%).
+- **F2:** fine-tunes the P3 step-13,000 snapshot on the concertos with F1's settings. It is running, and the session is waiting for it to finish to compare with F1 (1.813).
+- **Sampler:** a new guess-temperature option. F1 is being sampled with its most likely strong-onset guesses.
 
 ---
 
@@ -87,13 +88,13 @@
   r2 is still about 2.3× denser than real reductions. No density fix has been made yet, since Joel said r1 already sounded good.
 
 **Being implemented now**
-- **Whole-score reductions.** There are **230 distinct scores**, not 127, and 9,138 windows in all, which was too slow. Each score is now capped at its first 16 windows (about 1,500 notes), for 3,472 windows.
-  - r1: Slurm **3321129–32**, about 15 windows a minute, so roughly 3.5–4 h.
-  - r2: Slurm **3321133–34**, waiting on the 8-GPU limit.
-- **`cont_build`** has been tested on the first 5 finished scores and works: 38 held-out lines. Reduction stretches carry about 1.5× the notes of piano stretches.
-- **Next:**
-  1. once about half the r1 scores exist (around 07:00), build `cont/data_v1` and start **`cont_r1`** (base `ovn_m1_r6`);
-  2. round 2 rebuilds the data from all scores with the r2 reductions.
+- **`cont_r1`** is training on Slurm **3321484**. It is the first continuation model: expressive MAESTRO piano alternating with texc r1 reductions, plus concerto and SymphonyNet replay, starting from `ovn_m1_r6`.
+  - **Data:** `cont/data_v1` was built from the 79 r1 scores finished so far, rather than waiting about 2 h for the rest. That gives 917 MAESTRO training lines and 701 held-out ones.
+  - **Purpose:** a first end-to-end check of the handovers.
+  - **Evals:** every 200 steps (about 11 min), stopping after 2 evals without improvement.
+- **First submission failed (3321462).** The held-out concerto pool had only 51 lines and the eval needs 128. `cont_build` now repeats small held-out pools, and `data_v1` was patched and resubmitted.
+- **Sampling is ready:** `runs/cont_r1_samples.slurm`, 2 × 12 handovers. It cuts held-out lines at a handover and generates the 12 s after it, and passed a CPU smoke test. It runs once `cont_r1` stops; a listening page follows.
+- **Still running:** the remaining r1 reductions (3321129–32) and the r2 reductions (3321133–34). Round 2 rebuilds the data from all scores with the r2 reductions.
 
 ---
 
