@@ -1,12 +1,12 @@
 # Overnight status: simultaneous, score_viewer, continuation
 
-**Updated 2026-12-04 05:35 EST** by the documentation session. This file holds only the latest snapshot and is overwritten every hour. Older snapshots are in git history.
+**Updated 2026-12-04 06:35 EST** by the documentation session. This file holds only the latest snapshot and is overwritten every hour. Older snapshots are in git history.
 
-| Agent | Session | State at 05:35 | Working on |
+| Agent | Session | State at 06:35 | Working on |
 |---|---|---|---|
-| simultaneous | `local_83ce887c` | iterating (round 4) | PDMX pretrain, then concerto fine-tune (best so far); larger PDMX set (P3); sampling F1 |
+| simultaneous | `local_83ce887c` | iterating (round 5) | F1 is best; new release-on-clash rule gives clash 0.7%; P3 pretraining; draft report written |
 | score_viewer | `local_c6adc676` | **done**, idle | algorithm A finished and evaluated; viewer on port 8813; asks whether to port A to the app's C++ |
-| continuation | `local_a0681034` | waiting on Slurm | whole-score texc r1/r2 reductions (~3.5–4 h); then the continuation data and `cont_r1` |
+| continuation | `local_a0681034` | waiting on Slurm (quiet this hour) | whole-score texc r1/r2 reductions (~3.5–4 h); next check ~07:00, then `cont/data_v1` and `cont_r1` |
 
 ---
 
@@ -14,34 +14,40 @@
 
 **Goal (Joel):** make the simultaneous model sound good. Track the loss per token type, especially the strong-onset prediction. Prefer more iterations over squeezing out 0.01 of loss.
 
+**Draft morning report:** `orchestration/docs/simultaneous_overnight_report.md`, with per-token losses at each run's best checkpoint.
+
 **Results so far** (validation, 365 concerto windows; weighted loss, lower is better)
 
 | Run | What | Best |
 |---|---|---|
 | A2 | from scratch, 8×512 | 2.280 |
 | A3 / A4 | + random transposition (dropout 0.1 / 0.2) | 2.172 / 2.176 |
+| C3 | from-scratch control, same size and vocabulary as F1 | 2.141 |
 | P2 | PDMX only, never saw a concerto | 2.408 |
-| **F1** | **P2 fine-tuned on the concertos** | **1.811** at 1,750 steps, still running |
+| **F1** | **P2 fine-tuned on the concertos** | **1.813** |
 
+- **The control confirms that pretraining helps:** F1 1.813 against C3 2.141.
 - **Strong onsets (F1):**
-  - next strong onset within 5 cs: 61% (A3: 46%);
+  - next strong onset within 5 cs: 61%;
   - exact timing bin: 33%;
   - next-chord bass top-1: 53%;
   - shape top-1 given the bass: 72%.
-- **Transposition helps.** Dropout 0.2 changes nothing.
-- **Leak check:** 7 PDMX pieces are concertos by composers in the set. None is a validation piece.
-- **Sampling defaults:** temperature 0.8 with the **clash guard** (sampling time only). The guard blocks orchestra pitches a semitone or major 7th from what the piano holds. Results:
-  - A4 clashes 4.0% of the time, against 2.8% in the real music;
-  - 33% of next-onset guesses land within 5 cs;
-  - samples are a little sparse and short: 36 notes per window against 46.5, and a median note length of 41 cs against 59.
-- **Listening page:** https://claude.ai/artifact/DHiZqkXsVTPeGD5zqMemxM
 
-**Being implemented now (round 4)**
-- **Larger PDMX set.** "Each instrument on its own line" now also keeps a string-ensemble or choir track when that track is itself one line. That adds 1,580 pieces, for **4,492 pieces, 189 h** and 81k training windows (`pdmx_sim/sim_v2`).
-- **P3:** pretraining on the larger set, with transposition, stopping on the concerto validation loss.
-- **C3:** from-scratch control at the same size and vocabulary.
-- **F1:** a GPU sampling job is running on its snapshot; A4 samples are being rendered.
-- **Next:** fine-tune P3 on the concertos and compare with F1.
+**Sampling (F1, 24 windows).** Real music: 46.5 notes per window, median note length 59 cs, clash 2.8%.
+
+| Setting | Notes | Median length | Clash | Strong guesses within 5 cs |
+|---|---|---|---|---|
+| temperature 0.8 + guard | 35.0 | 28 cs | 2.4% | 39% |
+| 0.8, durations at 1.0, + guard | 44.9 | 53 cs | 5.3% | 28% |
+| **0.8, durations 1.0, guard + release (new default)** | **44.9** | **44 cs** | **0.7%** | 28% |
+
+- **The guard** blocks orchestra pitches a semitone or major 7th from what the piano holds when the note starts.
+- **The release rule** is new and meant for the live engine as well. When the piano strikes a key that clashes with a sounding orchestra note, that note is released at that moment (kept at least 5 cs). It brings density close to real, with almost no clashes.
+- **Listening page v3:** the new default, F1 at temperature 0.8 + guard, and the real reduction, on 24 windows. https://claude.ai/artifact/DHiZqkXsVTPeGD5zqMemxM
+
+**Being implemented now**
+- **P3:** pretraining on the larger PDMX set (4,492 pieces, 189 h, with transposition). At step 6,000 it scores 2.460 on the concerto validation set, slightly ahead of P2 at the same step (2.479).
+- **Next:** when P3 stops, fine-tune it on the concertos (like F1) and compare with F1.
 
 ---
 
