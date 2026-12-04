@@ -1,12 +1,12 @@
 # Overnight status: simultaneous, score_viewer, continuation
 
-**Updated 2026-12-04 09:35 EST** by the documentation session. This file holds only the latest snapshot and is overwritten every hour. Older snapshots are in git history.
+**Updated 2026-12-04 10:05 EST** by the documentation session. **This is the final overnight update:** the hourly refresh stopped at 10:00. Older snapshots are in git history.
 
-| Agent | Session | State at 09:35 | Working on |
+| Agent | Session | State at 10:05 | Working on |
 |---|---|---|---|
-| simultaneous | `local_83ce887c` | iterating | diagnosed: guesses lean on the real orchestra (67% teacher-forced vs 15% sampled); training a separate **guess model** (G1/G2) |
+| simultaneous | `local_83ce887c` | iterating | guess models G1/G2 trained (60% close teacher-forced, no orchestra); a live-honest guess score is running (Slurm 3322132) |
 | score_viewer | `local_c6adc676` | **done**, idle | algorithm A finished and evaluated; viewer on port 8813; asks whether to port A to the app's C++ |
-| continuation | `local_a0681034` | chained, waiting on Slurm (quiet this hour) | r1 reductions on their last 2 tasks (4 h 20 m in), r2 on 2 GPUs; then `data_v2` and `cont_r2` |
+| continuation | `local_a0681034` | chained, waiting on Slurm (quiet) | r1 reductions on their last 2 tasks (4 h 20 m in), r2 on 2 GPUs; then `data_v2` and `cont_r2` |
 
 ---
 
@@ -55,15 +55,27 @@ The training eval's 66% has the **real orchestra in context**. The session's hyp
 - On later guesses, teacher-forced is close **67%** of the time and sampled only **15%**; they give the same answer only 10% of the time.
 - So the model reads the next strong onset off the **real orchestra's notes**. Live it won't have them, so 15% is the realistic number.
 
+**Guess models (R18).** Teacher-forced, concerto validation, orchestra dropped; "close" means within one next-strong bin when an onset is coming.
+
+| Model | Weighted loss | Close | Exact |
+|---|---|---|---|
+| F2 with the orchestra removed (step 0) | 2.157 | 56% | 30% |
+| G1 (from F2), best at step 750 | 1.499 | 60% | 33% |
+| **G2** (from P3), best at step 1,000 | **1.482** | **60%** | 34% |
+
+Both have next-chord bass top-1 57% and shape top-1 74%. So most of the orchestra model's 67% survives **without** the orchestra.
+
+**A second leak.** In teacher forcing, the earlier guess tokens are the true answers: "next onset in 180 cs" at one slot gives away the next slot. Live, they would be the model's own.
+
 **Being implemented now**
-- **Decided: a separate guess model.** It sees only what the live engine has: the piano, the given strong summaries and its own guesses.
-  - It is trained with `sim_train.py --no-orch`: the same tokenizer with the groups and melody emptied, and transposition and the random clock kept. Its training score is then also its live score.
-  - The orchestra model keeps writing the notes. At sampling time its next-strong / next-chord slots will be filled from the guess model.
-- **Runs:** both fine-tune with F2's settings (lr 1e-4, eval every 250 steps, patience 2). Step 0 scores the starting model with no orchestra in context. The bar to beat is the sampled 15%.
-  - **G1:** from F2 (Slurm 3321942);
-  - **G2:** from P3 (Slurm 3321943).
-  - The first submission (3321830/31) failed on an argument typo and was resubmitted.
-  - At 09:35 neither job was in the Slurm queue any more, so they have finished or failed. The session's watcher will wake it with the result.
+- **`sim_guess_live.py` (Slurm 3322132)** replays each window with every guess being the model's own (greedy next-strong, then next-chord), with the piano and given tokens forced. It covers four cases:
+  - G1;
+  - G2;
+  - F2 with the orchestra removed;
+  - F2 with the real orchestra but its own guesses.
+
+  The last case separates the two leaks: how much of the drop to 15% comes from the orchestra, and how much from its own earlier guesses.
+- **Then:** plug the best guess model into the sampler, so it fills the orchestra model's next-strong / next-chord slots.
 - **Draft report:** `orchestration/docs/simultaneous_overnight_report.md`
 
 ---
@@ -127,5 +139,6 @@ If `cont_r2`'s reductions are still too busy, the next step is fixing texc's den
   - each session's transcript: user messages, wrap-up recaps, closing replies, commands run;
   - the Slurm queue, when relevant.
 - **Commits:** only this file, `git commit -- OVERNIGHT_STATUS.md`, so other uncommitted work in this repo is never included.
+- **10:05: final update.** The hourly job was deleted and `caffeinate` has ended. The file is no longer refreshed automatically.
 - **Staying alive overnight (03:45):** keep-awake hold until the session is idle, plus a background `caffeinate -i` until about 10:00, so the hourly job (at :07) can fire. Questions for Joel get a logged default instead of a stop, as instructed via the main session.
 - **Pushes:** to `origin/expressifier`, and only when the sole unpushed commits are these status commits. If another session has unpushed commits on the branch, the push is skipped and noted here, so nobody's work is published early.
