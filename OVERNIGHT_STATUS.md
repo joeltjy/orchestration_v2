@@ -1,12 +1,12 @@
 # Overnight status: simultaneous, score_viewer, continuation
 
-**Updated 2026-12-04 08:35 EST** by the documentation session. This file holds only the latest snapshot and is overwritten every hour. Older snapshots are in git history.
+**Updated 2026-12-04 09:35 EST** by the documentation session. This file holds only the latest snapshot and is overwritten every hour. Older snapshots are in git history.
 
-| Agent | Session | State at 08:35 | Working on |
+| Agent | Session | State at 09:35 | Working on |
 |---|---|---|---|
-| simultaneous | `local_83ce887c` | diagnosing | F2 is best (1.730); temperature 0.8 stays; **live strong-onset guesses are poor (10% within 5 cs)**: teacher-forced vs sampled check running |
+| simultaneous | `local_83ce887c` | iterating | diagnosed: guesses lean on the real orchestra (67% teacher-forced vs 15% sampled); training a separate **guess model** (G1/G2) |
 | score_viewer | `local_c6adc676` | **done**, idle | algorithm A finished and evaluated; viewer on port 8813; asks whether to port A to the app's C++ |
-| continuation | `local_a0681034` | chained, waiting on Slurm | `cont_r1` overfit; handover page published; a chain finishes the r1/r2 reductions, then builds `data_v2` and submits `cont_r2` |
+| continuation | `local_a0681034` | chained, waiting on Slurm (quiet this hour) | r1 reductions on their last 2 tasks (4 h 20 m in), r2 on 2 GPUs; then `data_v2` and `cont_r2` |
 
 ---
 
@@ -50,9 +50,20 @@
 
 The training eval's 66% has the **real orchestra in context**. The session's hypothesis is that the real orchestra leaks the timing (for example, notes ending exactly at the next strong onset), which live use won't have.
 
+**Diagnosis (done at 08:35, R17).** The `sim_tf_guess.py` check, per guess, with an onset coming within 4 s:
+- On the first guess of a window, where there is no orchestra in context yet, teacher-forced and sampled agree 100%. So there is **no sampler bug**.
+- On later guesses, teacher-forced is close **67%** of the time and sampled only **15%**; they give the same answer only 10% of the time.
+- So the model reads the next strong onset off the **real orchestra's notes**. Live it won't have them, so 15% is the realistic number.
+
 **Being implemented now**
-- **`sim_tf_guess.py` (Slurm 3321806)** scores teacher-forced and sampled guesses at the same guess points. The first guess of each window has no orchestra context either way, so the two must agree there unless the sampler is wrong.
-- **Next:** depending on the answer, fix the sampler or train the guesses to be robust when the orchestra context is the model's own.
+- **Decided: a separate guess model.** It sees only what the live engine has: the piano, the given strong summaries and its own guesses.
+  - It is trained with `sim_train.py --no-orch`: the same tokenizer with the groups and melody emptied, and transposition and the random clock kept. Its training score is then also its live score.
+  - The orchestra model keeps writing the notes. At sampling time its next-strong / next-chord slots will be filled from the guess model.
+- **Runs:** both fine-tune with F2's settings (lr 1e-4, eval every 250 steps, patience 2). Step 0 scores the starting model with no orchestra in context. The bar to beat is the sampled 15%.
+  - **G1:** from F2 (Slurm 3321942);
+  - **G2:** from P3 (Slurm 3321943).
+  - The first submission (3321830/31) failed on an argument typo and was resubmitted.
+  - At 09:35 neither job was in the Slurm queue any more, so they have finished or failed. The session's watcher will wake it with the result.
 - **Draft report:** `orchestration/docs/simultaneous_overnight_report.md`
 
 ---
@@ -99,6 +110,8 @@ The training eval's 66% has the **real orchestra in context**. The session's hyp
   - Handovers work end to end in both directions.
   - **Main problem:** when the reduction takes over from the piano, it often falls into **fast repeated short chords**. This is texc's density (2–3× real) carried into the training data.
   - Reduction→piano continuations are plausible but sparse in places.
+
+**Queue at 09:35:** r1 reductions `texc_piece_r1_2` and `_3` were still running (4 h 20 m in; tasks 0–1 finished). r2 `texc_piece_r2_0` and `_1` were running on 2 GPUs.
 
 **Being implemented now (round 2, chained so it runs without prompting)**
 1. When the r1 reductions finish, r2 generation moves from 2 GPUs to 4 (`texc_piece_r2b_{0..3}`, which resumes where it stopped).
